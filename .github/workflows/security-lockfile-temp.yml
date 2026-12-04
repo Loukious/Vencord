@@ -1,0 +1,39 @@
+name: Generate security lockfile
+on:
+    push:
+        branches:
+            - fix/dependency-audit-20261204
+        paths:
+            - pnpm-workspace.yaml
+            - .github/workflows/security-lockfile-temp.yml
+
+permissions:
+    contents: write
+
+jobs:
+    regenerate:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+            - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: 24
+            - name: Resolve patched dependencies
+              run: pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts
+            - name: Verify frozen install and audit
+              run: |
+                  pnpm install --frozen-lockfile
+                  pnpm audit
+            - name: Commit regenerated lockfile
+              run: |
+                  git config user.name "github-actions[bot]"
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                  git add -- pnpm-lock.yaml
+                  git diff --cached --check
+                  git commit -m "Regenerate lockfile for security overrides"
+                  git push origin HEAD:refs/heads/fix/dependency-audit-20261204
+            - name: Validate compatibility
+              run: |
+                  pnpm test
+                  node --test scripts/dependencies.test.mjs
