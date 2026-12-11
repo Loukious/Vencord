@@ -13,6 +13,7 @@ import { test } from "node:test";
 
 import pathAlias from "eslint-plugin-path-alias";
 import { unzipSync } from "fflate";
+import { optimize } from "svgo";
 import ts from "typescript";
 
 // Load the transformer like ts-patch; its declarations reference unpublished development dependencies.
@@ -75,6 +76,13 @@ test("declaration transforms rewrite aliases while honoring glob exclusions", t 
     const output = readFileSync(join(root, "dist/index.d.ts"), "utf8");
     assert.match(output, /from "\.\/shared\/allowed"/);
     assert.match(output, /from "@shared\/excluded\/value"/);
+});
+
+test("SVGO still matches CSS selectors with the patched parser", () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><style>.target{fill:red}</style><rect class="target" width="1" height="1"/></svg>';
+    const { data } = optimize(svg, { plugins: ["inlineStyles"] });
+    assert.match(data, /style="fill:red"/);
+    assert.doesNotMatch(data, /<style[ >]/);
 });
 
 for (const [archive, directory, manifestVersion] of [
