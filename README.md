@@ -2,6 +2,8 @@
 
 Visit https://github.com/Loukious/Installer/releases/latest
 
+Telegram: [Discord Modding announcements](https://t.me/LoukiousDiscord)
+
 ## Fork additional plugins:
 
 - DashBeam
