@@ -45,7 +45,9 @@ patchedDependencies:
 overrides:
     # nanomatch's source-map parser has no compatible security update.
     "eslint-plugin-path-alias>nanomatch": "npm:micromatch@^4.0.8"
-    "typescript-transform-paths>minimatch": "^11.0.5"
+    "typescript-transform-paths>minimatch": "^11.0.8"
+    "puppeteer-core>ws": "^8.23.0"
+    "html-minifier-terser>terser": "^5.51.3"
 
 strictPeerDependencies: false
 peerDependencyRules:
