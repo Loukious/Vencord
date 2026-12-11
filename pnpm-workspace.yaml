@@ -48,6 +48,8 @@ overrides:
     "typescript-transform-paths>minimatch": "^11.0.8"
     "puppeteer-core>ws": "^8.23.0"
     "html-minifier-terser>terser": "^5.51.3"
+    # css-what 8.1.0 fixes three selector parsing and serialization advisories.
+    "css-what": "8.1.0"
 
 strictPeerDependencies: false
 peerDependencyRules:
