@@ -266,6 +266,9 @@ export async function completeAchievementQuest(context: QuestCompletionContext) 
             return response.text();
         });
     if (!isQuestRunning(quest.id) || runningQuest.cancelled) return;
+    if (!protocol) {
+        throw new Error("Auto-completion is unavailable for this activity. Open the quest in Discord and complete the in-game objective.");
+    }
 
     let auth = await getCachedActivityAuth(applicationId);
     if (!isQuestRunning(quest.id) || runningQuest.cancelled) return;

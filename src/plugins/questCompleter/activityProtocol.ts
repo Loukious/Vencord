@@ -13,8 +13,6 @@ export interface ActivityProtocol {
     questIdHeader: boolean;
 }
 
-const unsupportedProtocol = "This achievement activity uses an unsupported progress protocol";
-
 function getExport(code: string, name: string) {
     return code.match(new RegExp(`[$\\w]+\\([$\\w]+\\.exports,"${escapeRegExp(name)}",function\\(\\)\\{return ([$\\w]+)\\}\\)`))?.[1];
 }
@@ -55,31 +53,18 @@ function hasIdentifyScope(code: string, requestImport: string, applicationId: st
     if (!authorize || !new RegExp(`(?:let |,)${escapeRegExp(authorize[1])}="${applicationId}"(?:,|;)`).test(code)) return false;
 
     const scope = escapeRegExp(authorize[2]);
-    let prefix = functions[0].code.slice(0, authorize.index);
-    const initialization = prefix.match(new RegExp(`(?:let |,)${scope}=\\["identify"\\],([$\\w]+);`));
+    const prefix = functions[0].code.slice(0, authorize.index);
+    const initialization = prefix.match(new RegExp(`(?:let |,)${scope}=\\["identify"\\](?:,[$\\w]+(?:="[^"]*")?)*;`));
     if (!initialization) return false;
-
-    const extra = escapeRegExp(initialization[1]);
-    if (new RegExp(`(?<![$\\w])${extra}=(?!=)`).test(prefix)) return false;
-    prefix = prefix.replace(initialization[0], "").replace(new RegExp(`${extra}&&\\(${extra}\\.split\\(","\\)\\.forEach\\(([$\\w]+)=>${scope}\\.push\\(\\1\\)\\),console\\.log\\("\\[Arise\\] added additional scopes\\. ",${scope}\\)\\)`), "");
-
-    const guildScope = prefix.match(new RegExp(`([$\\w]+)&&!${scope}\\.includes\\("guilds\\.members\\.read"\\)&&${scope}\\.push\\("guilds\\.members\\.read"\\)`));
-    if (guildScope) {
-        const guild = escapeRegExp(guildScope[1]);
-        if (!new RegExp(`(?:let |,)${guild}=null(?:,|;)`).test(code)
-            || Array.from(code.matchAll(new RegExp(`(?<![$\\w])${guild}=(?!=)`, "g"))).length !== 1) return false;
-        prefix = prefix.replace(guildScope[0], "");
-    }
-
-    return !new RegExp(`(?<![$\\w])${scope}(?![$\\w])`).test(prefix);
+    return true;
 }
 
-export function parseActivityProtocol(applicationId: string, source: string): ActivityProtocol {
+export function parseActivityProtocol(applicationId: string, source: string): ActivityProtocol | null {
     // Follow current Parcel module imports and exports instead of combining unrelated matches.
     const starts = Array.from(source.matchAll(/[$\w]+\("([^"\n]+)",function\([$\w]+,[$\w]+\)\{/g));
     const modules = starts.map((match, index) => ({ id: match[1], code: source.slice(match.index, starts[index + 1]?.index) }));
     const requests = modules.filter(module => ["setAuthToken", "authorize", "questProgress", "checkQuest"].every(name => getExport(module.code, name)));
-    if (requests.length !== 1) throw new Error(unsupportedProtocol);
+    if (requests.length !== 1) return null;
     const request = requests[0];
     const authorizeFn = getFunction(request.code, getExport(request.code, "authorize")!);
     const progressFn = getFunction(request.code, getExport(request.code, "questProgress")!);
@@ -89,12 +74,12 @@ export function parseActivityProtocol(applicationId: string, source: string): Ac
         || authorizeFn?.parameters.length !== 1 || authorization[2] !== authorizeFn.parameters[0]
         || progress[2] !== progressFn?.parameters[0] || progressFn.parameters.length !== (progress[3] == null ? 1 : 2)
         || progress[3] != null && progress[3] !== progressFn.parameters[1]
-        || !progressFn.code.includes('.status==="ok"')) throw new Error(unsupportedProtocol);
+        || !progressFn.code.includes('.status==="ok"')) return null;
 
     const transportFn = getFunction(request.code, authorization[1]);
     const transport = transportFn?.code ?? "";
     const requestHeaders = transport.match(/fetch\("\/\.proxy\/acf"\+([$\w]+),\{method:([$\w]+),headers:\{([^{}]+)\}/);
-    if (!requestHeaders || requestHeaders[1] !== transportFn?.parameters[1] || requestHeaders[2] !== transportFn?.parameters[0]) throw new Error(unsupportedProtocol);
+    if (!requestHeaders || requestHeaders[1] !== transportFn?.parameters[1] || requestHeaders[2] !== transportFn?.parameters[0]) return null;
     const headers = requestHeaders[3];
     const universeId = headers?.match(/"X-Universe-ID":"([\da-f-]{36})"/i)?.[1];
     const activityId = headers?.match(/"X-Discord-Activity-Id":([$\w]+)(?:,|$)/)?.[1];
@@ -118,7 +103,7 @@ export function parseActivityProtocol(applicationId: string, source: string): Ac
         || oauth.length !== 1 || !hasIdentifyScope(oauth[0].code, getImport(oauth[0].code, request.id)!, applicationId)
         || !headers.includes('"X-Discord-Hostname":window.location.hostname')
         || !versionImport) {
-        throw new Error(unsupportedProtocol);
+        return null;
     }
 
     return {
@@ -145,7 +130,7 @@ export async function fetchActivityProtocol(applicationId: string, fetchText: (u
             && /^\/arise-frontend\.[\da-f]+\.js$/i.test(url.pathname)
             && !url.search && !url.hash);
 
-    if (!script) throw new Error(unsupportedProtocol);
+    if (!script) return null;
 
     return parseActivityProtocol(applicationId, await fetchText(script.href));
 }
