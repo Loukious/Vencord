@@ -35,7 +35,7 @@ function fixture(t) {
     }
     const git = (...args) => run("git", args).stdout.trim();
     const install = () => run("pnpm", ["install", "--lockfile-only", "--no-frozen-lockfile", "--ignore-scripts"]);
-    const sync = () => run(process.execPath, [script], true);
+    const sync = (...args) => run(process.execPath, [script, ...args], true);
     const write = (file, content) => writeFileSync(join(cwd, file), content);
     const read = file => readFileSync(join(cwd, file), "utf8");
     const commit = () => {
@@ -65,6 +65,9 @@ function fixture(t) {
     git("config", "core.autocrlf", "false");
     writeManifest();
     write("source.txt", "base\n");
+    mkdirSync(join(cwd, ".github/workflows"), { recursive: true });
+    write(".github/workflows/ci.yml", "name: Base\n");
+    write(".github/workflows/keep.yml", "name: Keep\n");
     write(".gitignore", "node_modules\n");
     for (const name of ["alpha", "beta"]) {
         mkdirSync(join(cwd, name));
@@ -147,4 +150,30 @@ test("an up-to-date sync is a no-op and a dirty checkout is refused", t => {
     assert.match(repo.sync().stderr, /Commit or stash your changes/);
     assert.equal(repo.read("source.txt"), "local edits\n");
     assert.equal(repo.git("rev-parse", "HEAD"), head);
+});
+
+test("automatic sync preserves local workflows while merging source changes", t => {
+    const repo = fixture(t);
+    repo.git("checkout", "upstream/main");
+    repo.write(".github/workflows/ci.yml", "name: Upstream\n");
+    repo.write(".github/workflows/new.yml", "name: New\n");
+    repo.git("rm", ".github/workflows/keep.yml");
+    repo.write("source.txt", "upstream\n");
+    repo.commit();
+
+    repo.git("checkout", "main");
+    repo.write(".github/workflows/ci.yml", "name: Fork\n");
+    repo.commit();
+
+    const result = repo.sync("--keep-local-workflows");
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stderr, /Upstream workflow changes were not imported/);
+    assert.equal(repo.git("diff", "--cached", "--name-only", "HEAD", "--", ".github/workflows/"), "");
+    assert.equal(repo.git("diff", "--name-only", "--diff-filter=U"), "");
+    assert.equal(repo.read(".github/workflows/ci.yml"), "name: Fork\n");
+    assert.equal(repo.read(".github/workflows/keep.yml"), "name: Keep\n");
+    assert.equal(repo.git("ls-files", ".github/workflows/new.yml"), "");
+    assert.equal(repo.read("source.txt"), "upstream\n");
+    assert.equal(repo.git("rev-parse", "MERGE_HEAD"), repo.git("rev-parse", "upstream/main"));
+    repo.run("pnpm", ["install", "--frozen-lockfile", "--ignore-scripts"]);
 });

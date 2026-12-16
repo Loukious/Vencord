@@ -4,6 +4,10 @@ on:
     schedule:
         - cron: "0 0 * * *"
     workflow_dispatch:
+    push:
+        branches: [main]
+        paths:
+            - ".github/workflows/autoSync.yml"
 
 permissions:
     contents: write
@@ -41,7 +45,7 @@ jobs:
                   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
                   git remote add upstream https://github.com/Vendicated/Vencord.git
                   git fetch upstream main
-                  node scripts/mergeUpstream.mjs
+                  node scripts/mergeUpstream.mjs --keep-local-workflows
                   if git rev-parse --verify -q MERGE_HEAD > /dev/null; then
                       echo "changed=true" >> "$GITHUB_OUTPUT"
                   fi
@@ -68,19 +72,12 @@ jobs:
               if: steps.merge.outputs.changed == 'true'
               env:
                   GITHUB_TOKEN: ${{ github.token }}
-                  UPSTREAM_SYNC_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
               run: |
-                  git commit --no-edit
-
-                  token="$GITHUB_TOKEN"
-                  if ! git diff --quiet HEAD^1 HEAD -- .github/workflows/; then
-                      if [ -z "$UPSTREAM_SYNC_TOKEN" ]; then
-                          echo "::error::Upstream changes workflow files. Configure UPSTREAM_SYNC_TOKEN with Contents and Workflows write permissions, or merge the reviewed changes manually."
-                          exit 1
-                      fi
-                      token="$UPSTREAM_SYNC_TOKEN"
+                  if ! git diff --cached --quiet HEAD -- .github/workflows/; then
+                      echo "::error::Automatic sync must not change workflow files. Review them separately."
+                      exit 1
                   fi
-
-                  auth="$(printf 'x-access-token:%s' "$token" | base64 -w0)"
+                  git commit --no-edit
+                  auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
                   echo "::add-mask::$auth"
                   git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push origin HEAD:main

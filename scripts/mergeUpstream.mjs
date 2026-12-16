@@ -19,6 +19,7 @@ function run(command, args, { capture = false, allowFailure = false } = {}) {
 }
 
 function mergeUpstream() {
+    const keepLocalWorkflows = process.argv.includes("--keep-local-workflows");
     process.chdir(run("git", ["rev-parse", "--show-toplevel"], { capture: true }).stdout.trim());
 
     if (run("git", ["rev-parse", "--verify", "-q", "MERGE_HEAD"], { capture: true, allowFailure: true }).status === 0)
@@ -32,12 +33,24 @@ function mergeUpstream() {
     const merge = run("git", ["merge", "--no-commit", "--no-ff", "upstream/main"], { allowFailure: true });
     const conflicts = run("git", ["diff", "--name-only", "--diff-filter=U", "-z"], { capture: true })
         .stdout.split("\0").filter(Boolean);
-    if (conflicts.some(file => file !== "pnpm-lock.yaml"))
+    if (conflicts.some(file => file !== "pnpm-lock.yaml" && !(keepLocalWorkflows && file.startsWith(".github/workflows/"))))
         throw new Error(`Resolve and stage these conflicts manually before regenerating the lockfile: ${conflicts.join(", ")}`);
     if (merge.status !== 0 && conflicts.length === 0)
         throw new Error("Git could not merge upstream. See its output above.");
     if (run("git", ["rev-parse", "--verify", "-q", "MERGE_HEAD"], { capture: true, allowFailure: true }).status !== 0)
         return;
+
+    if (keepLocalWorkflows) {
+        const workflowChanges = run("git", ["diff", "--cached", "--name-only", "--no-renames", "-z", "HEAD", "--", ".github/workflows/"], { capture: true })
+            .stdout.split("\0").filter(Boolean);
+        if (workflowChanges.length) {
+            // Keep the fork's reviewed automation unchanged; GitHub's built-in token cannot update workflows.
+            run("git", ["restore", "--source=HEAD", "--staged", "--worktree", "--", ".github/workflows/"]);
+            console.warn("::warning::Upstream workflow changes were not imported. Review them separately.");
+            console.warn(JSON.stringify(workflowChanges));
+        }
+        run("git", ["diff", "--cached", "--quiet", "HEAD", "--", ".github/workflows/"]);
+    }
 
     // pnpm understands lockfile conflict markers and preserves compatible versions from both branches.
     run("pnpm", ["install", "--lockfile-only", "--no-frozen-lockfile", "--ignore-scripts"]);
