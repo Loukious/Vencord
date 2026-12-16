@@ -50,6 +50,7 @@ overrides:
     "html-minifier-terser>terser": "^5.51.3"
     # css-what 8.1.0 fixes three selector parsing and serialization advisories.
     "css-what": "8.1.0"
+    "ts-patch>semver": "^7.8.6"
 
 strictPeerDependencies: false
 peerDependencyRules:
