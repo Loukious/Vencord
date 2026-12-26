@@ -11,37 +11,33 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { test } from "node:test";
 
-import pathAlias from "eslint-plugin-path-alias";
 import { unzipSync } from "fflate";
 import { optimize } from "svgo";
 import ts from "typescript";
 
+import pathAlias from "./lint/pathAlias.mjs";
+
 // Load the transformer like ts-patch; its declarations reference unpublished development dependencies.
 const transformPaths = createRequire(import.meta.url)("typescript-transform-paths").default;
 
-test("path-alias linting preserves glob exceptions and the sibling-import patch", () => {
-    function lintImport(value, exceptions, dynamic) {
+test("path-alias linting rewrites aliased parent imports and ignores other imports", () => {
+    function lintImport(value, dynamic) {
         const reports = [];
         const visitors = pathAlias.rules["no-relative"].create({
-            options: [{ paths: { "@fixture": resolve("src") }, exceptions }],
-            getFilename: () => resolve("src/components/Fixture.tsx"),
-            getCwd: () => process.cwd(),
+            filename: resolve("src/components/Fixture.tsx"),
             report: report => reports.push(report)
         });
         visitors[dynamic ? "ImportExpression" : "ImportDeclaration"]({
-            source: { type: "Literal", value, raw: JSON.stringify(value) }
+            source: { type: "Literal", value }
         });
         return reports;
     }
 
     for (const dynamic of [false, true]) {
-        const [report] = lintImport("../utils/value", [], dynamic);
-        assert.equal(report.messageId, "shouldUseAlias");
-        assert.equal(report.fix({ replaceText: (_, text) => text }).replaceAll("\\", "/"), '"@fixture/utils/value"');
-        assert.equal(lintImport("../utils/theme.module.css", ["*.module.css"], dynamic).length, 0);
-        assert.equal(lintImport("../utils/value", ["*.module.css"], dynamic).length, 1);
-        assert.equal(lintImport("../utils/theme.module.css", ["*.css", "!theme.module.css"], dynamic).length, 1);
-        assert.equal(lintImport("./Sibling", [], dynamic).length, 0);
+        const [report] = lintImport("../utils/value", dynamic);
+        assert.equal(report.fix({ replaceText: (_, text) => text }), '"@utils/value"');
+        assert.equal(lintImport("./Sibling", dynamic).length, 0);
+        assert.equal(lintImport("../../unaliased/value", dynamic).length, 0);
     }
 });
 
